@@ -4,6 +4,7 @@ import android.content.Intent
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import android.util.Log
+import android.provider.Settings
 
 class CustomerCallScreeningService : CallScreeningService() {
     override fun onScreenCall(callDetails: Call.Details) {
@@ -30,6 +31,11 @@ class CustomerCallScreeningService : CallScreeningService() {
                 .putString("last_number", key)
                 .putBoolean("last_match", customer != null)
                 .apply()
+            if (Settings.canDrawOverlays(applicationContext)) {
+                CallerOverlay.show(applicationContext, customer, number)
+                Log.i(TAG, "Caller overlay requested; customer match=${customer != null}")
+                return
+            }
             val intent = Intent(applicationContext, CallInfoActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra(CallInfoActivity.EXTRA_FOUND, customer != null)

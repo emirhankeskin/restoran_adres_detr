@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -41,6 +42,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var callRoleTitle: TextView
     private lateinit var callRoleDescription: TextView
     private lateinit var callRoleButton: TextView
+    private lateinit var overlayPermissionLabel: TextView
     private var customers: List<Customer> = emptyList()
     private var pendingCoordinateFields: Pair<EditText, EditText>? = null
 
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (::callRoleTitle.isInitialized) updateCallRoleCard()
+        if (::overlayPermissionLabel.isInitialized) updateOverlayPermissionLabel()
     }
 
     private fun buildScreen() {
@@ -154,6 +157,15 @@ class MainActivity : ComponentActivity() {
         roleCard.addView(roleTop)
         content.addView(roleCard, marginParams(bottom = 15))
 
+        overlayPermissionLabel = label("Arama ekranında müşteri kartını gösterme iznini aç", 12f, GREEN, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(MINT, 13)
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            setOnClickListener { requestOverlayPermission() }
+        }
+        content.addView(overlayPermissionLabel, marginParams(bottom = 15))
+        updateOverlayPermissionLabel()
+
         val searchBox = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -220,6 +232,31 @@ class MainActivity : ComponentActivity() {
         }
         callRoleButton.text = if (enabled) "AÇIK" else "Etkinleştir"
         callRoleButton.background = rounded(if (enabled) 0xFF316D53.toInt() else 0xFFB67B32.toInt(), 11)
+    }
+
+    private fun updateOverlayPermissionLabel() {
+        val allowed = Settings.canDrawOverlays(this)
+        overlayPermissionLabel.text = if (allowed)
+            "Arama ekranı kart izni açık · değiştirmek için dokun"
+        else "Arama ekranında müşteri kartını göstermek için izin ver"
+    }
+
+    private fun requestOverlayPermission() {
+        if (Settings.canDrawOverlays(this)) {
+            toast("Arama ekranı kart izni zaten açık.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Arama ekranı kart izni")
+            .setMessage("Arama geldiğinde müşteri adı ve adresini telefon ekranının üzerinde göstermek için Android'in 'Diğer uygulamaların üzerinde göster' iznini açın.")
+            .setNegativeButton("Daha sonra", null)
+            .setPositiveButton("Ayarları aç") { _, _ ->
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")))
+                }.onFailure { toast("İzin ayarları açılamadı.") }
+            }
+            .show()
     }
 
     private fun maybeRequestCallRoleOnFirstOpen() {
