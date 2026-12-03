@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10251f" />
+    <meta name="description" content="Restoran müşterilerinin iletişim ve teslimat adreslerini kolayca bulun." />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="styles.css" />
+    <title>Müşteri Defteri</title>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div class="brand"><div class="brand-mark">M</div><div><p class="eyebrow">RESTORAN</p><h1>Müşteri Defteri</h1></div></div>
+        <button class="button button-primary" id="addCustomer">＋ <span>Yeni müşteri</span></button>
+      </header>
+
+      <section class="hero">
+        <div>
+          <p class="eyebrow hero-eyebrow">HIZLI ERİŞİM</p>
+          <h2>Müşterini hemen bul.</h2>
+          <p>Ad, soyad, telefon veya adresle ara. Kayıtlı konumu tek dokunuşla haritada aç.</p>
+        </div>
+        <div class="hero-icon" aria-hidden="true">⌕</div>
+      </section>
+
+      <section class="toolbar" aria-label="Müşteri arama ve liste">
+        <label class="searchbox"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="İsim, telefon veya adres ara…" autocomplete="off" /><kbd>ARA</kbd></label>
+        <div class="list-meta"><span id="resultCount">0 müşteri</span><button id="exportData" class="text-button">Yedeği indir</button><label class="text-button import-label">Yedek yükle<input id="importData" type="file" accept="application/json,.json" /></label></div>
+      </section>
+
+      <section id="customerList" class="customer-list" aria-live="polite"></section>
+      <section id="emptyState" class="empty-state"><div class="empty-icon">⌕</div><h3>Henüz kayıt yok</h3><p>İlk müşteriyi ekleyerek adres defterini oluşturmaya başlayın.</p><button class="button button-primary" id="emptyAdd">＋ Müşteri ekle</button></section>
+
+      <footer><span>Bilgiler bu cihazın tarayıcısında saklanır.</span><span class="local-badge"><i></i> Cihazda kayıtlı</span></footer>
+    </main>
+
+    <dialog id="customerDialog">
+      <form id="customerForm" method="dialog">
+        <div class="dialog-heading"><div><p class="eyebrow">MÜŞTERİ KARTI</p><h2 id="dialogTitle">Yeni müşteri</h2></div><button type="button" class="close-button" id="closeDialog" aria-label="Kapat">×</button></div>
+        <input type="hidden" id="customerId" />
+        <label class="field">Ad soyad <span>*</span><input id="name" required maxlength="100" placeholder="Örn. Ayşe Yılmaz" autocomplete="name" /></label>
+        <label class="field">Telefon numarası <span>*</span><input id="phone" required type="tel" maxlength="30" placeholder="05XX XXX XX XX" autocomplete="tel" /></label>
+        <label class="field">Teslimat adresi <span>*</span><textarea id="address" required maxlength="500" rows="3" placeholder="Mahalle, cadde, bina ve daire no"></textarea></label>
+        <div class="location-row"><div class="location-copy"><strong>Harita konumu</strong><small id="locationHint">Adres Harita düğmesinde aranır. Koordinat eklerseniz nokta doğrudan açılır.</small></div><button type="button" id="getLocation" class="button button-soft">◎ Bu cihazın konumu</button></div>
+        <div class="coordinate-fields"><label class="field">Enlem<input id="latitude" inputmode="decimal" placeholder="Örn. 41.0082" /></label><label class="field">Boylam<input id="longitude" inputmode="decimal" placeholder="Örn. 28.9784" /></label></div>
+        <p id="formError" class="form-error" role="alert"></p>
+        <div class="form-actions"><button type="button" id="cancelDialog" class="button button-plain">Vazgeç</button><button type="submit" class="button button-primary">Kaydet</button></div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
+</html>

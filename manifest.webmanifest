@@ -1,0 +1,11 @@
+{
+  "name": "Müşteri Defteri",
+  "short_name": "Müşteriler",
+  "description": "Restoran müşteri adres defteri",
+  "lang": "tr",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f2",
+  "theme_color": "#10251f",
+  "icons": []
+}
