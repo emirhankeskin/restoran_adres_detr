@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
 
         search = EditText(this).apply {
             hint = "Ad, telefon veya adres ara"
-            singleLine = true
+            setSingleLine(true)
             textSize = 16f
             setPadding(14, 7, 14, 7)
             setBackgroundColor(0xFFFFFFFF.toInt())
