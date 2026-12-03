@@ -1,13 +1,20 @@
 package com.adresdefteri.app
 
+import android.Manifest
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -35,9 +42,15 @@ class MainActivity : ComponentActivity() {
     private lateinit var callRoleDescription: TextView
     private lateinit var callRoleButton: TextView
     private var customers: List<Customer> = emptyList()
+    private var pendingCoordinateFields: Pair<EditText, EditText>? = null
 
     private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         updateCallRoleCard()
+    }
+    private val locationPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val fields = pendingCoordinateFields
+        if (fields != null && grants.values.any { it }) obtainCurrentLocation(fields.first, fields.second)
+        else toast("Konum izni verilmedi.")
     }
     private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) exportBackup(uri)
@@ -53,6 +66,13 @@ class MainActivity : ComponentActivity() {
         refresh()
         updateCallRoleCard()
         maybeRequestCallRoleOnFirstOpen()
+        openPrefilledCustomer(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openPrefilledCustomer(intent)
     }
 
     override fun onResume() {
@@ -190,7 +210,14 @@ class MainActivity : ComponentActivity() {
         val manager = getSystemService(RoleManager::class.java)
         val enabled = manager?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true && manager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
         callRoleTitle.text = if (enabled) "Arama tanıma açık" else "Arama bilgisini aç"
-        callRoleDescription.text = if (enabled) "Kayıtlı müşteri aranır; kartı ekranda gösterir." else "Android izni gerekli. Bir kez etkinleştirmen yeterli."
+        val lastEvent = getSharedPreferences("call-diagnostics", MODE_PRIVATE).getLong("last_event_at", 0L)
+        val hadMatch = getSharedPreferences("call-diagnostics", MODE_PRIVATE).getBoolean("last_match", false)
+        callRoleDescription.text = when {
+            !enabled -> "Android izni gerekli. Bir kez etkinleştirmen yeterli."
+            lastEvent > 0L && hadMatch -> "Son aramada kayıt bulundu; kart açılmalı."
+            lastEvent > 0L -> "Son aramada defterde numara eşleşmedi. Kaydı içe aktar ya da ekle."
+            else -> "Gelen aramada kayıtlı müşteriyi ekranda gösterir."
+        }
         callRoleButton.text = if (enabled) "AÇIK" else "Etkinleştir"
         callRoleButton.background = rounded(if (enabled) 0xFF316D53.toInt() else 0xFFB67B32.toInt(), 11)
     }
@@ -278,7 +305,10 @@ class MainActivity : ComponentActivity() {
         top.addView(edit)
         card.addView(top)
 
-        card.addView(label(customer.address, 13f, 0xFF59645D.toInt()).apply {
+        val locationText = customer.address.ifBlank {
+            if (customer.latitude != null && customer.longitude != null) "Konum kaydedildi · Haritada aç" else "Adres eklenmemiş"
+        }
+        card.addView(label(locationText, 13f, 0xFF59645D.toInt()).apply {
             setPadding(dp(53), dp(8), 0, dp(11))
             maxLines = 3
         })
@@ -291,13 +321,19 @@ class MainActivity : ComponentActivity() {
         return card
     }
 
-    private fun editCustomer(existing: Customer?) {
+    private fun editCustomer(existing: Customer?, prefillPhone: String? = null) {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(4), dp(22), 0) }
         val name = field("Ad soyad", existing?.name.orEmpty()).also(body::addView)
-        val phone = field("Telefon", existing?.phone.orEmpty(), phone = true).also(body::addView)
+        val phone = field("Telefon", existing?.phone ?: prefillPhone.orEmpty(), phone = true).also(body::addView)
         val address = field("Teslimat adresi", existing?.address.orEmpty(), multiline = true).also(body::addView)
         val latitude = field("Enlem (isteğe bağlı)", existing?.latitude?.toString().orEmpty(), decimal = true).also(body::addView)
         val longitude = field("Boylam (isteğe bağlı)", existing?.longitude?.toString().orEmpty(), decimal = true).also(body::addView)
+        body.addView(label("Müşterinin adresindeyken bu düğmeyle telefonun bulunduğu noktayı kaydet.", 11f, MUTED).apply {
+            setPadding(0, 0, 0, dp(8))
+        })
+        body.addView(actionButton("⌖  Bu konumu kaydet", primary = false) {
+            requestOrGetLocation(latitude, longitude)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(43)).apply { bottomMargin = dp(12) })
         val scroll = ScrollView(this).apply { addView(body) }
         val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing == null) "Yeni müşteri" else "Müşteriyi düzenle")
@@ -315,8 +351,8 @@ class MainActivity : ComponentActivity() {
                 val lonText = longitude.text.toString().trim().replace(',', '.')
                 val lat = latText.toDoubleOrNull()
                 val lon = lonText.toDoubleOrNull()
-                if (cleanName.isBlank() || cleanPhone.isBlank() || cleanAddress.isBlank()) {
-                    name.error = "Ad, telefon ve adres gerekli"
+                if (cleanName.isBlank() || cleanPhone.isBlank() || (cleanAddress.isBlank() && (lat == null || lon == null))) {
+                    name.error = "Ad ve telefon gerekli; adresi yazın ya da konum kaydedin"
                     return@setOnClickListener
                 }
                 if ((latText.isNotEmpty() || lonText.isNotEmpty()) && (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0)) {
@@ -344,6 +380,55 @@ class MainActivity : ComponentActivity() {
         setPadding(dp(12), dp(9), dp(12), dp(9))
         background = rounded(0xFFF8F9F6.toInt(), 11, BORDER)
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+    }
+
+    private fun openPrefilledCustomer(source: Intent?) {
+        val phone = source?.getStringExtra(EXTRA_PREFILL_PHONE)?.takeIf { it.isNotBlank() } ?: return
+        source.removeExtra(EXTRA_PREFILL_PHONE)
+        window.decorView.post { editCustomer(null, phone) }
+    }
+
+    private fun requestOrGetLocation(latitude: EditText, longitude: EditText) {
+        pendingCoordinateFields = latitude to longitude
+        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (fine || coarse) obtainCurrentLocation(latitude, longitude)
+        else locationPermissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    @Suppress("MissingPermission", "DEPRECATION")
+    private fun obtainCurrentLocation(latitude: EditText, longitude: EditText) {
+        val manager = getSystemService(LocationManager::class.java) ?: return toast("Konum servisi kullanılamıyor.")
+        val provider = when {
+            manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            else -> return toast("Telefonda konum ayarını açıp tekrar deneyin.")
+        }
+        toast("Konum alınıyor…")
+        val onLocation: (Location?) -> Unit = { location ->
+            if (location == null) toast("Konum alınamadı. Açık havada tekrar deneyin.")
+            else {
+                latitude.setText(String.format(Locale.US, "%.6f", location.latitude))
+                longitude.setText(String.format(Locale.US, "%.6f", location.longitude))
+                toast("Konum kaydedildi. Müşterinin adresindeyken kullanın.")
+            }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                manager.getCurrentLocation(provider, null, mainExecutor, onLocation)
+            } else {
+                manager.requestSingleUpdate(provider, object : LocationListener {
+                    override fun onLocationChanged(location: Location) = onLocation(location)
+                    override fun onProviderEnabled(provider: String) = Unit
+                    override fun onProviderDisabled(provider: String) = onLocation(null)
+                    override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+                }, Looper.getMainLooper())
+            }
+        } catch (_: SecurityException) {
+            toast("Konum izni verilmedi.")
+        } catch (_: IllegalArgumentException) {
+            toast("Konum sağlayıcısı bulunamadı.")
+        }
     }
 
     private fun showBackupMenu() {
@@ -441,7 +526,7 @@ class MainActivity : ComponentActivity() {
     private fun toast(message: String) = android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
 
     companion object {
-        private const val REQUEST_CALL_ROLE = 341
+        const val EXTRA_PREFILL_PHONE = "prefill_customer_phone"
         private const val PAGE = 0xFFF6F7F3.toInt()
         private const val INK = 0xFF17231F.toInt()
         private const val GREEN = 0xFF174B3A.toInt()

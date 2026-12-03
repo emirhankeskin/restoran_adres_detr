@@ -35,6 +35,7 @@ class CallInfoActivity : Activity() {
         val name = callIntent.getStringExtra(EXTRA_NAME).orEmpty().ifBlank { "Kayıtlı müşteri" }
         val phone = callIntent.getStringExtra(EXTRA_PHONE).orEmpty()
         val address = callIntent.getStringExtra(EXTRA_ADDRESS).orEmpty()
+        val found = callIntent.getBooleanExtra(EXTRA_FOUND, true)
         val latitude = callIntent.getDoubleExtra(EXTRA_LATITUDE, Double.NaN)
         val longitude = callIntent.getDoubleExtra(EXTRA_LONGITUDE, Double.NaN)
 
@@ -44,7 +45,7 @@ class CallInfoActivity : Activity() {
             setBackgroundColor(DARK)
         }
         val badge = TextView(this).apply {
-            text = "●   GELEN ARAMA · MÜŞTERİ KAYDI"
+            text = if (found) "●   GELEN ARAMA · MÜŞTERİ KAYDI" else "●   GELEN ARAMA · KAYIT YOK"
             textSize = 11f
             letterSpacing = .08f
             setTypeface(typeface, Typeface.BOLD)
@@ -54,7 +55,7 @@ class CallInfoActivity : Activity() {
         }
         root.addView(badge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(TextView(this).apply {
-            text = name
+            text = if (found) name else "Bu numara kayıtlı değil"
             textSize = 31f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
@@ -73,14 +74,14 @@ class CallInfoActivity : Activity() {
             background = rounded(Color.WHITE, 19)
         }
         addressCard.addView(TextView(this).apply {
-            text = "TESLİMAT ADRESİ"
+            text = if (found) "TESLİMAT ADRESİ" else "SONRAKİ ADIM"
             textSize = 10f
             letterSpacing = .13f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(0xFF718079.toInt())
         })
         addressCard.addView(TextView(this).apply {
-            text = address
+            text = if (found) address.ifBlank { "Adres yazılmamış. Konum ekleyebilir ya da adresi düzenleyebilirsiniz." } else "Arayan numara müşteri defterinde yok. Bu ekran arama tanımanın çalıştığını gösteriyor."
             textSize = 18f
             setTextColor(0xFF17231F.toInt())
             setPadding(0, dp(9), 0, 0)
@@ -98,16 +99,22 @@ class CallInfoActivity : Activity() {
         root.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
 
         val mapButton = Button(this).apply {
-            text = "Google Maps'te aç"
+            text = if (found) "Google Maps'te aç" else "Yeni müşteri kaydet"
             textSize = 15f
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(DARK)
             background = rounded(0xFFE5F0E5.toInt(), 14)
             setOnClickListener {
-                val query = if (latitude.isFinite() && longitude.isFinite()) "$latitude,$longitude" else address
-                val mapIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}"))
-                runCatching { startActivity(mapIntent) }
+                if (found) {
+                    val query = if (latitude.isFinite() && longitude.isFinite()) "$latitude,$longitude" else address
+                    val mapIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(query)}"))
+                    runCatching { startActivity(mapIntent) }
+                } else {
+                    startActivity(Intent(this@CallInfoActivity, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_PREFILL_PHONE, phone)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                }
             }
         }
         root.addView(mapButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
@@ -137,6 +144,7 @@ class CallInfoActivity : Activity() {
         const val EXTRA_ADDRESS = "customer_address"
         const val EXTRA_LATITUDE = "customer_latitude"
         const val EXTRA_LONGITUDE = "customer_longitude"
+        const val EXTRA_FOUND = "customer_found"
         private const val DARK = 0xFF10251F.toInt()
     }
 }

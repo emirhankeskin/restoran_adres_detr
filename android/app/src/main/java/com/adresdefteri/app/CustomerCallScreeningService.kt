@@ -24,17 +24,23 @@ class CustomerCallScreeningService : CallScreeningService() {
             // can associate the caller-ID screen with the incoming call.
             val key = normalizePhone(number)
             val customer = CustomerDatabase.get(applicationContext).customers().all()
-                .firstOrNull { normalizePhone(it.phone) == key } ?: return
+                .firstOrNull { normalizePhone(it.phone) == key }
+            getSharedPreferences("call-diagnostics", MODE_PRIVATE).edit()
+                .putLong("last_event_at", System.currentTimeMillis())
+                .putString("last_number", key)
+                .putBoolean("last_match", customer != null)
+                .apply()
             val intent = Intent(applicationContext, CallInfoActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                putExtra(CallInfoActivity.EXTRA_NAME, customer.name)
-                putExtra(CallInfoActivity.EXTRA_PHONE, customer.phone)
-                putExtra(CallInfoActivity.EXTRA_ADDRESS, customer.address)
-                putExtra(CallInfoActivity.EXTRA_LATITUDE, customer.latitude ?: Double.NaN)
-                putExtra(CallInfoActivity.EXTRA_LONGITUDE, customer.longitude ?: Double.NaN)
+                putExtra(CallInfoActivity.EXTRA_FOUND, customer != null)
+                putExtra(CallInfoActivity.EXTRA_NAME, customer?.name.orEmpty())
+                putExtra(CallInfoActivity.EXTRA_PHONE, customer?.phone ?: number)
+                putExtra(CallInfoActivity.EXTRA_ADDRESS, customer?.address.orEmpty())
+                putExtra(CallInfoActivity.EXTRA_LATITUDE, customer?.latitude ?: Double.NaN)
+                putExtra(CallInfoActivity.EXTRA_LONGITUDE, customer?.longitude ?: Double.NaN)
             }
             startActivity(intent)
-            Log.i(TAG, "Caller card opened for a saved customer")
+            Log.i(TAG, "Caller card opened; customer match=${customer != null}")
         } catch (error: Exception) {
             Log.e(TAG, "Could not open the caller card", error)
         }
