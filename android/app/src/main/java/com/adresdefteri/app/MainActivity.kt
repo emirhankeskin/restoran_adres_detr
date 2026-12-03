@@ -3,11 +3,14 @@ package com.adresdefteri.app
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -15,8 +18,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -28,8 +31,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var search: EditText
     private lateinit var resultLabel: TextView
     private lateinit var cards: LinearLayout
+    private lateinit var callRoleTitle: TextView
+    private lateinit var callRoleDescription: TextView
+    private lateinit var callRoleButton: TextView
     private var customers: List<Customer> = emptyList()
 
+    private val roleLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        updateCallRoleCard()
+    }
     private val exportFile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) exportBackup(uri)
     }
@@ -42,56 +51,170 @@ class MainActivity : ComponentActivity() {
         database = CustomerDatabase.get(this)
         buildScreen()
         refresh()
+        updateCallRoleCard()
+        maybeRequestCallRoleOnFirstOpen()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::callRoleTitle.isInitialized) updateCallRoleCard()
     }
 
     private fun buildScreen() {
+        window.statusBarColor = Color.rgb(246, 247, 243)
+        window.navigationBarColor = Color.rgb(246, 247, 243)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(18, 20, 18, 12)
-            setBackgroundColor(0xFFF3F5F2.toInt())
+            setBackgroundColor(PAGE)
+            setPadding(dp(20), dp(16), dp(20), dp(12))
         }
-        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
-        heading.addView(TextView(this).apply {
-            text = "Müşteri Defteri"
-            textSize = 23f
-            setTextColor(0xFF17231F.toInt())
+        val scroll = ScrollView(this).apply { clipToPadding = false; isFillViewport = false }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val mark = TextView(this).apply {
+            text = "R"
+            gravity = Gravity.CENTER
+            textSize = 21f
+            setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        heading.addView(button("+ Müşteri ekle") { editCustomer(null) })
-        root.addView(heading)
+            background = rounded(GREEN, 17)
+        }
+        top.addView(mark, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        titleBox.addView(label("RESTORAN", 10f, MUTED, bold = true, tracking = .16f))
+        titleBox.addView(label("Müşteri defteri", 20f, INK, bold = true))
+        top.addView(titleBox, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val backupMenu = TextView(this).apply {
+            text = "⋯"
+            gravity = Gravity.CENTER
+            textSize = 24f
+            setTextColor(INK)
+            background = rounded(WHITE, 15, BORDER)
+            setOnClickListener { showBackupMenu() }
+        }
+        top.addView(backupMenu, LinearLayout.LayoutParams(dp(44), dp(44)))
+        content.addView(top)
 
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(button("Arama tanımayı aç") { requestCallRole() }, weightedParams())
-        actions.addView(button("Yedek al") { exportFile.launch("musteri-defteri.json") }, weightedParams())
-        actions.addView(button("Yedek yükle") { importFile.launch(arrayOf("application/json", "text/*")) }, weightedParams())
-        root.addView(actions)
+        content.addView(label("Telefon çalınca adresi hemen gör.", 25f, INK, bold = true).apply {
+            setPadding(0, dp(24), 0, dp(3))
+        })
+        content.addView(label("Müşteriyi isim, telefon ya da adresle ara.", 14f, MUTED).apply { setPadding(0, 0, 0, dp(17)) })
 
+        val roleCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(14), dp(14))
+            background = rounded(GREEN, 19)
+            setOnClickListener { requestCallRole() }
+        }
+        val roleTop = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val roleDot = TextView(this).apply {
+            text = "☎"
+            gravity = Gravity.CENTER
+            textSize = 17f
+            setTextColor(GREEN)
+            background = rounded(0xFFE2F0E5.toInt(), 13)
+        }
+        roleTop.addView(roleDot, LinearLayout.LayoutParams(dp(39), dp(39)))
+        val roleCopy = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, dp(8), 0) }
+        callRoleTitle = label("Arama bilgisi kapalı", 15f, WHITE, bold = true)
+        callRoleDescription = label("Gelen aramada müşteri kartını açmak için etkinleştir.", 12f, 0xFFD2E3D8.toInt())
+        roleCopy.addView(callRoleTitle)
+        roleCopy.addView(callRoleDescription.apply { setPadding(0, dp(3), 0, 0) })
+        roleTop.addView(roleCopy, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        callRoleButton = label("Aç", 13f, WHITE, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(0xFF316D53.toInt(), 11)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+        }
+        roleTop.addView(callRoleButton)
+        roleCard.addView(roleTop)
+        content.addView(roleCard, marginParams(bottom = 15))
+
+        val searchBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(12), 0)
+            background = rounded(WHITE, 15, BORDER)
+        }
+        searchBox.addView(label("⌕", 26f, MUTED), LinearLayout.LayoutParams(dp(30), ViewGroup.LayoutParams.WRAP_CONTENT))
         search = EditText(this).apply {
-            hint = "Ad, telefon veya adres ara"
+            hint = "İsim, telefon veya adres"
             setSingleLine(true)
-            textSize = 16f
-            setPadding(14, 7, 14, 7)
-            setBackgroundColor(0xFFFFFFFF.toInt())
+            textSize = 14f
+            setTextColor(INK)
+            setHintTextColor(0xFF98A19B.toInt())
+            background = null
+            setPadding(dp(4), dp(13), 0, dp(13))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = render()
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 })
-        resultLabel = TextView(this).apply { textSize = 12f; setTextColor(0xFF77817C.toInt()); setPadding(2, 8, 2, 6) }
-        root.addView(resultLabel)
-        val scroll = ScrollView(this)
-        cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(cards)
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(TextView(this).apply {
-            text = "Kayıtlar bu telefonda tutulur • Düzenli yedek alın"
-            textSize = 11f
-            setTextColor(0xFF87918B.toInt())
-            setPadding(0, 8, 0, 0)
+        searchBox.addView(search, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        searchBox.addView(label("ARA", 9f, MUTED, bold = true, tracking = .12f))
+        content.addView(searchBox, marginParams(bottom = 14))
+
+        val countRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        countRow.addView(label("MÜŞTERİLER", 10f, MUTED, bold = true, tracking = .13f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        resultLabel = label("0 kayıt", 11f, MUTED)
+        countRow.addView(resultLabel)
+        content.addView(countRow, marginParams(bottom = 10))
+
+        cards = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+        content.addView(cards)
+        content.addView(label("Not: Android rehberine kayıtlı numaralarda Android bu uygulamayı arama sırasında çağırmayabilir. Müşterileri burada saklayın.", 11f, MUTED).apply {
+            setPadding(dp(2), dp(13), dp(2), dp(13))
         })
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val addButton = TextView(this).apply {
+            text = "+   Yeni müşteri"
+            gravity = Gravity.CENTER
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+            background = rounded(GREEN, 16)
+            setOnClickListener { editCustomer(null) }
+        }
+        root.addView(addButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)).apply { topMargin = dp(8) })
         setContentView(root)
+    }
+
+    private fun updateCallRoleCard() {
+        val manager = getSystemService(RoleManager::class.java)
+        val enabled = manager?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true && manager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        callRoleTitle.text = if (enabled) "Arama tanıma açık" else "Arama bilgisini aç"
+        callRoleDescription.text = if (enabled) "Kayıtlı müşteri aranır; kartı ekranda gösterir." else "Android izni gerekli. Bir kez etkinleştirmen yeterli."
+        callRoleButton.text = if (enabled) "AÇIK" else "Etkinleştir"
+        callRoleButton.background = rounded(if (enabled) 0xFF316D53.toInt() else 0xFFB67B32.toInt(), 11)
+    }
+
+    private fun maybeRequestCallRoleOnFirstOpen() {
+        val manager = getSystemService(RoleManager::class.java) ?: return
+        if (!manager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) || manager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) return
+        val prefs = getSharedPreferences("setup", MODE_PRIVATE)
+        if (!prefs.getBoolean("role_prompt_shown", false)) {
+            prefs.edit().putBoolean("role_prompt_shown", true).apply()
+            window.decorView.postDelayed({ requestCallRole() }, 500)
+        }
+    }
+
+    private fun requestCallRole() {
+        val manager = getSystemService(RoleManager::class.java)
+        if (manager == null || !manager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+            AlertDialog.Builder(this).setMessage("Bu telefonda Android çağrı tanıma rolü desteklenmiyor.").setPositiveButton("Tamam", null).show()
+            return
+        }
+        if (manager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
+            AlertDialog.Builder(this).setMessage("Arama tanıma açık. Tanımadığı numaralarda kayıtlı müşterinin adı ve adresi gösterilir.")
+                .setPositiveButton("Tamam", null).show()
+        } else roleLauncher.launch(manager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
     }
 
     private fun refresh() {
@@ -109,114 +232,125 @@ class MainActivity : ComponentActivity() {
             q.isBlank() || listOf(item.name, item.phone, item.address).any { it.lowercase(Locale.forLanguageTag("tr-TR")).contains(q) } ||
                 (digits.isNotEmpty() && normalizePhone(item.phone).contains(digits))
         }
-        resultLabel.text = "${found.size} müşteri"
+        resultLabel.text = "${found.size} kayıt"
         cards.removeAllViews()
         if (found.isEmpty()) {
-            cards.addView(TextView(this).apply {
-                text = if (customers.isEmpty()) "Henüz kayıt yok. Yeni müşteri ekleyin." else "Sonuç bulunamadı. Başka bir arama deneyin."
-                textSize = 15f
-                setTextColor(0xFF77817C.toInt())
-                setPadding(12, 26, 12, 26)
-            })
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(20), dp(27), dp(20), dp(27))
+                background = rounded(WHITE, 18, BORDER)
+            }
+            empty.addView(label(if (customers.isEmpty()) "Henüz müşteri yok" else "Sonuç bulunamadı", 17f, INK, bold = true))
+            empty.addView(label(if (customers.isEmpty()) "İlk müşteri kaydını ekleyerek başlayın." else "Başka bir isim ya da numara deneyin.", 12f, MUTED).apply { setPadding(0, dp(6), 0, 0) })
+            cards.addView(empty, marginParams(bottom = 10))
         }
-        found.forEach { customer -> cards.addView(customerCard(customer)) }
+        found.forEach { cards.addView(customerCard(it), marginParams(bottom = 10)) }
     }
 
     private fun customerCard(customer: Customer): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(14, 10, 14, 10)
-            setBackgroundColor(0xFFFFFFFF.toInt())
+            setPadding(dp(15), dp(14), dp(15), dp(13))
+            background = rounded(WHITE, 18, BORDER)
         }
-        card.addView(TextView(this).apply {
-            text = customer.name
-            textSize = 18f
-            setTextColor(0xFF17231F.toInt())
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val avatar = TextView(this).apply {
+            text = customer.name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.toString() }.joinToString("").uppercase(Locale.forLanguageTag("tr-TR"))
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTextColor(GREEN)
             setTypeface(typeface, Typeface.BOLD)
-        })
-        card.addView(TextView(this).apply { text = customer.phone; textSize = 14f; setTextColor(0xFF315F49.toInt()); setPadding(0, 3, 0, 2) })
-        card.addView(TextView(this).apply { text = customer.address; textSize = 14f; setTextColor(0xFF4C5850.toInt()); setPadding(0, 2, 0, 4) })
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Ara") { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(customer.phone)}"))) }, weightedParams())
-        row.addView(button("Harita") { openMap(customer) }, weightedParams())
-        row.addView(button("Düzenle") { editCustomer(customer) }, weightedParams())
-        row.addView(button("Sil") {
-            AlertDialog.Builder(this).setMessage("${customer.name} kaydı silinsin mi?")
-                .setNegativeButton("Vazgeç", null).setPositiveButton("Sil") { _, _ -> io.execute { database.customers().delete(customer.id); refresh() } }.show()
-        }, weightedParams())
-        card.addView(row)
-        return card.apply {
-            val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            params.bottomMargin = 10
-            layoutParams = params
+            background = rounded(MINT, 13)
         }
+        top.addView(avatar, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, 0, 0) }
+        details.addView(label(customer.name, 16f, INK, bold = true))
+        details.addView(label(customer.phone, 12f, GREEN).apply { setPadding(0, dp(2), 0, 0) })
+        top.addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val edit = TextView(this).apply {
+            text = "Düzenle"
+            textSize = 11f
+            setTextColor(MUTED)
+            setPadding(dp(8), dp(8), 0, dp(8))
+            setOnClickListener { editCustomer(customer) }
+        }
+        top.addView(edit)
+        card.addView(top)
+
+        card.addView(label(customer.address, 13f, 0xFF59645D.toInt()).apply {
+            setPadding(dp(53), dp(8), 0, dp(11))
+            maxLines = 3
+        })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(actionButton("☎  Ara", primary = true) {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", customer.phone, null)))
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(5) })
+        actions.addView(actionButton("⌖  Harita", primary = false) { openMap(customer) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
+        card.addView(actions)
+        return card
     }
 
     private fun editCustomer(existing: Customer?) {
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 2, 22, 0) }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(4), dp(22), 0) }
         val name = field("Ad soyad", existing?.name.orEmpty()).also(body::addView)
-        val phone = field("Telefon", existing?.phone.orEmpty()).also(body::addView)
+        val phone = field("Telefon", existing?.phone.orEmpty(), phone = true).also(body::addView)
         val address = field("Teslimat adresi", existing?.address.orEmpty(), multiline = true).also(body::addView)
-        val latitude = field("Enlem (isteğe bağlı)", existing?.latitude?.toString().orEmpty()).also(body::addView)
-        val longitude = field("Boylam (isteğe bağlı)", existing?.longitude?.toString().orEmpty()).also(body::addView)
+        val latitude = field("Enlem (isteğe bağlı)", existing?.latitude?.toString().orEmpty(), decimal = true).also(body::addView)
+        val longitude = field("Boylam (isteğe bağlı)", existing?.longitude?.toString().orEmpty(), decimal = true).also(body::addView)
         val scroll = ScrollView(this).apply { addView(body) }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(if (existing == null) "Yeni müşteri" else "Müşteriyi düzenle")
             .setView(scroll)
             .setNegativeButton("Vazgeç", null)
             .setNeutralButton("Haritada ara") { _, _ -> openMap(address.text.toString()) }
             .setPositiveButton("Kaydet", null)
-            .create().also { dialog ->
-                dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        val cleanName = name.text.toString().trim()
-                        val cleanPhone = phone.text.toString().trim()
-                        val cleanAddress = address.text.toString().trim()
-                        val latText = latitude.text.toString().trim().replace(',', '.')
-                        val lonText = longitude.text.toString().trim().replace(',', '.')
-                        val lat = latText.toDoubleOrNull()
-                        val lon = lonText.toDoubleOrNull()
-                        if (cleanName.isBlank() || cleanPhone.isBlank() || cleanAddress.isBlank()) {
-                            name.error = "Ad, telefon ve adres gerekli"; return@setOnClickListener
-                        }
-                        if ((latText.isNotEmpty() || lonText.isNotEmpty()) && (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0)) {
-                            latitude.error = "Geçerli enlem/boylamı birlikte girin"; return@setOnClickListener
-                        }
-                        val record = Customer(existing?.id ?: 0, cleanName, cleanPhone, cleanAddress, lat, lon)
-                        dialog.dismiss()
-                        io.execute { database.customers().save(record); refresh() }
-                    }
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val cleanName = name.text.toString().trim()
+                val cleanPhone = phone.text.toString().trim()
+                val cleanAddress = address.text.toString().trim()
+                val latText = latitude.text.toString().trim().replace(',', '.')
+                val lonText = longitude.text.toString().trim().replace(',', '.')
+                val lat = latText.toDoubleOrNull()
+                val lon = lonText.toDoubleOrNull()
+                if (cleanName.isBlank() || cleanPhone.isBlank() || cleanAddress.isBlank()) {
+                    name.error = "Ad, telefon ve adres gerekli"
+                    return@setOnClickListener
                 }
-                dialog.show()
+                if ((latText.isNotEmpty() || lonText.isNotEmpty()) && (lat == null || lon == null || lat !in -90.0..90.0 || lon !in -180.0..180.0)) {
+                    latitude.error = "Enlem ve boylamı geçerli biçimde birlikte girin"
+                    return@setOnClickListener
+                }
+                val record = Customer(existing?.id ?: 0, cleanName, cleanPhone, cleanAddress, lat, lon)
+                dialog.dismiss()
+                io.execute { database.customers().save(record); refresh() }
             }
+        }
+        dialog.show()
     }
 
-    private fun field(hint: String, value: String, multiline: Boolean = false) = EditText(this).apply {
+    private fun field(hint: String, value: String, multiline: Boolean = false, phone: Boolean = false, decimal: Boolean = false) = EditText(this).apply {
         this.hint = hint
         setText(value)
-        textSize = 15f
+        textSize = 14f
+        setTextColor(INK)
+        setHintTextColor(MUTED)
         setSingleLine(!multiline)
-        if (multiline) minLines = 2
-        setPadding(12, 8, 12, 8)
+        if (phone) inputType = android.text.InputType.TYPE_CLASS_PHONE
+        if (decimal) inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+        if (multiline) { minLines = 2; gravity = Gravity.TOP }
+        setPadding(dp(12), dp(9), dp(12), dp(9))
+        background = rounded(0xFFF8F9F6.toInt(), 11, BORDER)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
     }
 
-    private fun requestCallRole() {
-        val manager = getSystemService(RoleManager::class.java)
-        if (manager == null || !manager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
-            AlertDialog.Builder(this).setMessage("Bu Android sürümünde çağrı tanıma rolü kullanılamıyor.").setPositiveButton("Tamam", null).show()
-            return
-        }
-        if (manager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) {
-            AlertDialog.Builder(this).setMessage("Müşteri Defteri arama tanıma uygulaması olarak seçili.").setPositiveButton("Tamam", null).show()
-        } else startActivityForResult(manager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), REQUEST_CALL_ROLE)
-    }
-
-    @Deprecated("Role result is checked again when the user returns to this screen")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_CALL_ROLE && resultCode == RESULT_OK) {
-            AlertDialog.Builder(this).setMessage("Arama tanıma açıldı. Gelen aramada kayıtlı numara bulunursa müşteri kartı gösterilir.").setPositiveButton("Tamam", null).show()
-        }
+    private fun showBackupMenu() {
+        AlertDialog.Builder(this).setTitle("Veri yedeği")
+            .setItems(arrayOf("Yedeği dışa aktar", "Yedeği içe aktar")) { _, which ->
+                if (which == 0) exportFile.launch("musteri-defteri.json") else importFile.launch(arrayOf("application/json", "text/*"))
+            }.show()
     }
 
     private fun openMap(customer: Customer) {
@@ -225,6 +359,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openMap(addressOrCoordinates: String) {
+        if (addressOrCoordinates.isBlank()) return
         val uri = Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(addressOrCoordinates)}")
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             .onFailure { AlertDialog.Builder(this).setMessage("Harita uygulaması açılamadı.").setPositiveButton("Tamam", null).show() }
@@ -239,8 +374,8 @@ class MainActivity : ComponentActivity() {
                 if (item.latitude != null) put("latitude", item.latitude)
                 if (item.longitude != null) put("longitude", item.longitude)
             }) }
-            runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(array.toString(2)) } }
-            runOnUiThread { toast("Yedek dosyası oluşturuldu.") }
+            val result = runCatching { contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(array.toString(2)) } }
+            runOnUiThread { toast(if (result.isSuccess) "Yedek oluşturuldu." else "Yedek oluşturulamadı.") }
         }
     }
 
@@ -277,16 +412,42 @@ class MainActivity : ComponentActivity() {
         return optString(key).replace(',', '.').toDoubleOrNull()
     }
 
-    private fun button(text: String, action: () -> Unit) = Button(this).apply {
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false, tracking: Float = 0f) = TextView(this).apply {
         this.text = text
-        textSize = 12f
-        setOnClickListener { action() }
-        isAllCaps = false
-        minHeight = 42
+        textSize = size
+        setTextColor(color)
+        letterSpacing = tracking
+        if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-    private fun weightedParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 4, 2, 4) }
+    private fun actionButton(text: String, primary: Boolean, action: () -> Unit) = TextView(this).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        textSize = 13f
+        setTypeface(typeface, Typeface.BOLD)
+        setTextColor(if (primary) Color.WHITE else GREEN)
+        background = rounded(if (primary) GREEN else 0xFFEBF2EA.toInt(), 12)
+        setOnClickListener { action() }
+    }
+
+    private fun rounded(color: Int, radiusDp: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun marginParams(bottom: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(bottom) }
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun toast(message: String) = android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
 
-    companion object { private const val REQUEST_CALL_ROLE = 341 }
+    companion object {
+        private const val REQUEST_CALL_ROLE = 341
+        private const val PAGE = 0xFFF6F7F3.toInt()
+        private const val INK = 0xFF17231F.toInt()
+        private const val GREEN = 0xFF174B3A.toInt()
+        private const val MINT = 0xFFE7F0E8.toInt()
+        private const val MUTED = 0xFF7A8580.toInt()
+        private const val WHITE = 0xFFFFFFFF.toInt()
+        private const val BORDER = 0xFFE5EAE5.toInt()
+    }
 }
